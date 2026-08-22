@@ -1,0 +1,1592 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>RailNetra – AI-Powered Railway Traffic Management | Edge Computing</title>
+  <meta name="description" content="AI-powered railway traffic management platform using distributed edge computing for low-latency traffic optimization, intelligent scheduling, train tracking and section throughput optimization." />
+  
+  <meta property="og:title" content="RailNetra AI Control Center" />
+  <meta property="og:description" content="Low-Latency Traffic Optimization & Distributed Edge Intelligence for Indian Railways." />
+  <meta property="og:type" content="website" />
+  <meta property="og:image" content="https://images.unsplash.com/photo-1532105956626-9569c03602f6?auto=format&fit=crop&w=1200&q=80" />
+
+  <script src="https://cdn.tailwindcss.com"></script>
+  <script>
+    tailwind.config = {
+      darkMode: 'class',
+      theme: {
+        extend: {
+          colors: {
+            brand: {
+              50: '#f0fdfa',
+              500: '#06b6d4',
+              600: '#0891b2',
+              800: '#155e75',
+              900: '#0e3a47',
+              950: '#08232c',
+            },
+            railway: {
+              track: '#334155',
+              signalGreen: '#22c55e',
+              signalRed: '#ef4444',
+              signalYellow: '#eab308'
+            }
+          }
+        }
+      }
+    }
+  </script>
+
+  <script src="https://unpkg.com/react@18/umd/react.production.min.js" crossorigin></script>
+  <script src="https://unpkg.com/react-dom@18/umd/react-dom.production.min.js" crossorigin></script>
+  <script src="https://unpkg.com/@babel/standalone/babel.min.js"></script>
+  
+  <script src="https://unpkg.com/lucide@latest"></script>
+
+  <style>
+    @import url('https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&family=JetBrains+Mono:wght@400;500;700&display=swap');
+    body {
+      font-family: 'Plus Jakarta Sans', sans-serif;
+    }
+    .font-mono {
+      font-family: 'JetBrains Mono', monospace;
+    }
+    /* Custom Map Canvas Scrollbar styling */
+    ::-webkit-scrollbar {
+      width: 6px;
+      height: 6px;
+    }
+    ::-webkit-scrollbar-track {
+      background: #0f172a;
+    }
+    ::-webkit-scrollbar-thumb {
+      background: #334155;
+      border-radius: 3px;
+    }
+    ::-webkit-scrollbar-thumb:hover {
+      background: #475569;
+    }
+    .pulse-glow {
+      animation: pulseGlow 2s infinite;
+    }
+    @keyframes pulseGlow {
+      0%, 100% { opacity: 1; transform: scale(1); }
+      50% { opacity: 0.7; transform: scale(1.08); }
+    }
+  </style>
+</head>
+<body class="bg-slate-950 text-slate-100 min-h-screen selection:bg-cyan-500 selection:text-slate-950 antialiased">
+  <div id="root"></div>
+
+  <script type="text/babel">
+    const { useState, useEffect, useRef, useMemo } = React;
+
+    // --- MOCK GEOGRAPHIC DATA & SECTIONS (India Major Rail Grid) ---
+    const STATIONS = [
+      { id: "NDLS", name: "New Delhi", zone: "Northern Railway", x: 380, y: 220, platforms: 16, status: "Normal", weather: "Clear 28°C" },
+      { id: "CNB", name: "Kanpur Central", zone: "Northern Railway", x: 490, y: 280, platforms: 10, status: "Congested", weather: "Cloudy 31°C" },
+      { id: "HWH", name: "Howrah (Kolkata)", zone: "Eastern Railway", x: 690, y: 380, platforms: 23, status: "Normal", weather: "Light Rain 29°C" },
+      { id: "CSMT", name: "Mumbai CSMT", zone: "Western Railway", x: 260, y: 480, platforms: 18, status: "Normal", weather: "Clear 32°C" },
+      { id: "MAS", name: "Chennai Central", zone: "Southern Railway", x: 440, y: 640, platforms: 12, status: "Normal", weather: "Humid 33°C" },
+      { id: "SBC", name: "Bengaluru City", zone: "Southern Railway", x: 370, y: 680, platforms: 10, status: "Normal", weather: "Pleasant 24°C" },
+      { id: "BSB", name: "Varanasi Jn", zone: "Northern Railway", x: 570, y: 290, platforms: 9, status: "Warning", weather: "Clear 30°C" },
+      { id: "PRYJ", name: "Prayagraj Jn", zone: "Northern Railway", x: 530, y: 300, platforms: 10, status: "Normal", weather: "Clear 29°C" },
+      { id: "GHY", name: "Guwahati", zone: "Eastern Railway", x: 790, y: 260, platforms: 7, status: "Normal", weather: "Heavy Rain 23°C" }
+    ];
+
+    const TRACK_SECTIONS = [
+      { id: "SEC-NR-101", from: "NDLS", to: "CNB", util: 89, temp: 42, heatStatus: "Warm", health: "Good", latency: 28 },
+      { id: "SEC-NR-102", from: "CNB", to: "PRYJ", util: 74, temp: 37, heatStatus: "Normal", health: "Good", latency: 22 },
+      { id: "SEC-NR-103", from: "PRYJ", to: "BSB", util: 92, temp: 46, heatStatus: "Critical", health: "Inspection Req.", latency: 45 },
+      { id: "SEC-ER-201", from: "BSB", to: "HWH", util: 68, temp: 34, heatStatus: "Normal", health: "Good", latency: 19 },
+      { id: "SEC-WR-301", from: "NDLS", to: "CSMT", util: 82, temp: 39, heatStatus: "Normal", health: "Good", latency: 31 },
+      { id: "SEC-SR-401", from: "CSMT", to: "MAS", util: 62, temp: 36, heatStatus: "Normal", health: "Good", latency: 25 },
+      { id: "SEC-SR-402", from: "MAS", to: "SBC", util: 54, temp: 33, heatStatus: "Normal", health: "Good", latency: 18 },
+      { id: "SEC-ER-202", from: "HWH", to: "GHY", util: 48, temp: 31, heatStatus: "Normal", health: "Good", latency: 29 }
+    ];
+
+    const INITIAL_TRAINS = [
+      { id: "12301", name: "Rajdhani Express", type: "Express", speed: 118, delay: 4, status: "Running", priority: "High", route: ["NDLS", "CNB", "PRYJ", "HWH"], currentFrom: "NDLS", currentTo: "CNB", progress: 0.45, section: "SEC-NR-101", platform: "P3", edgeNode: "EDGE-NR-07", weather: "Clear", trackCondition: "Normal" },
+      { id: "22436", name: "Vande Bharat Express", type: "Priority", speed: 130, delay: 0, status: "Running", priority: "Highest", route: ["NDLS", "CNB", "PRYJ", "BSB"], currentFrom: "CNB", currentTo: "PRYJ", progress: 0.70, section: "SEC-NR-102", platform: "P1", edgeNode: "EDGE-NR-08", weather: "Clear", trackCondition: "Normal" },
+      { id: "12002", name: "Shatabdi Express", type: "Express", speed: 110, delay: 14, status: "Delayed", priority: "High", route: ["NDLS", "CSMT"], currentFrom: "NDLS", currentTo: "CSMT", progress: 0.25, section: "SEC-WR-301", platform: "P4", edgeNode: "EDGE-WR-02", weather: "Clear", trackCondition: "Normal" },
+      { id: "12840", name: "Mail Superfast", type: "Passenger", speed: 85, delay: 28, status: "Delayed", priority: "Normal", route: ["MAS", "HWH"], currentFrom: "MAS", currentTo: "HWH", progress: 0.60, section: "SEC-SR-401", platform: "P2", edgeNode: "EDGE-SR-01", weather: "Overcast", trackCondition: "Wet" },
+      { id: "FR-401", name: "Freight Container Link", type: "Freight", speed: 65, delay: 0, status: "Running", priority: "Low", route: ["CSMT", "MAS"], currentFrom: "CSMT", currentTo: "MAS", progress: 0.35, section: "SEC-SR-401", platform: "P6", edgeNode: "EDGE-SR-02", weather: "Clear", trackCondition: "Normal" },
+      { id: "12246", name: "Duronto Express", type: "Express", speed: 105, delay: 2, status: "Running", priority: "High", route: ["SBC", "HWH"], currentFrom: "SBC", currentTo: "MAS", progress: 0.85, section: "SEC-SR-402", platform: "P1", edgeNode: "EDGE-SR-03", weather: "Pleasant", trackCondition: "Normal" }
+    ];
+
+    const INITIAL_EDGE_NODES = [
+      { id: "EDGE-NR-07", zone: "Northern Railway", location: "New Delhi Cluster", status: "Online", cpu: 54, memory: 61, latency: 28, trains: 18, sensors: 34, sections: 5, tasks: 128 },
+      { id: "EDGE-NR-08", zone: "Northern Railway", location: "Kanpur/Prayagraj", status: "Online", cpu: 48, memory: 52, latency: 24, trains: 14, sensors: 28, sections: 4, tasks: 96 },
+      { id: "EDGE-WR-02", zone: "Western Railway", location: "Mumbai Hub", status: "Online", cpu: 62, memory: 70, latency: 31, trains: 22, sensors: 42, sections: 6, tasks: 154 },
+      { id: "EDGE-SR-01", zone: "Southern Railway", location: "Chennai Central Node", status: "Online", cpu: 41, memory: 49, latency: 19, trains: 11, sensors: 22, sections: 3, tasks: 80 },
+      { id: "EDGE-ER-04", zone: "Eastern Railway", location: "Howrah Main Cluster", status: "Online", cpu: 59, memory: 64, latency: 29, trains: 19, sensors: 38, sections: 5, tasks: 139 }
+    ];
+
+    const INITIAL_ALERTS = [
+      {
+        id: "ALT-2048",
+        severity: "Critical",
+        type: "Potential Conflict",
+        location: "Junction J-04 (Kanpur Sector)",
+        time: "14:32",
+        trains: ["12301 Rajdhani", "12002 Shatabdi"],
+        description: "Two trains are predicted to enter the same junction crossover window within 90s.",
+        recommendation: "Hold Shatabdi Express at Block Signal SIG-104 for 45 seconds.",
+        status: "Unresolved",
+        comments: [{ author: "Auto-AI Node NR-07", time: "14:32", text: "Conflict matrix projected 94% collision risk on crossover track 2." }]
+      },
+      {
+        id: "ALT-2049",
+        severity: "Critical",
+        type: "Excessive Track Heat",
+        location: "Section SEC-NR-103 (Prayagraj-Varanasi)",
+        time: "14:28",
+        trains: ["22436 Vande Bharat"],
+        description: "Simulated track telemetry sensors show continuous reading of 46°C under peak throughput.",
+        recommendation: "Issue temporary speed limit (TSL) to 90 km/h and reroute secondary freight.",
+        status: "Unresolved",
+        comments: [{ author: "Track Sensor TS-18", time: "14:28", text: "Heat threshold (>45°C) exceeded for 12 consecutive minutes." }]
+      },
+      {
+        id: "ALT-2050",
+        severity: "Warning",
+        type: "Weather Advisory: Heavy Rain",
+        location: "Section SEC-ER-202 (Guwahati Corridor)",
+        time: "14:15",
+        trains: ["All Sector Trains"],
+        description: "Precipitation exceeding 45mm/h. Braking distance safety factor increased by 25%.",
+        recommendation: "Increase automatic headway from 3.5 km to 5.0 km.",
+        status: "Resolved",
+        comments: [{ author: "Met-Edge Node ER-04", time: "14:16", text: "Operator acknowledged. Headway adjusted automatically." }]
+      }
+    ];
+
+    // --- MAIN APP COMPONENT ---
+    function RailNetraApp() {
+      // Global State
+      const [activeTab, setActiveTab] = useState("dashboard"); // dashboard, livemap, trains, stations, ai, alerts, analytics, simulation, system
+      const [trains, setTrains] = useState(INITIAL_TRAINS);
+      const [edgeNodes, setEdgeNodes] = useState(INITIAL_EDGE_NODES);
+      const [alerts, setAlerts] = useState(INITIAL_ALERTS);
+      const [selectedZone, setSelectedZone] = useState("All India");
+      const [searchQuery, setSearchQuery] = useState("");
+      const [selectedTrain, setSelectedTrain] = useState(INITIAL_TRAINS[0]);
+      const [selectedStation, setSelectedStation] = useState(STATIONS[0]);
+      const [notifications, setNotifications] = useState([
+        { id: 1, title: "Edge Node Optimized", desc: "SEC-NR-101 schedule refined (+18% throughput)", time: "Just now", type: "success" },
+        { id: 2, title: "Heat Threshold Warning", desc: "SEC-NR-103 sensor TS-18 at 46°C", time: "5m ago", type: "danger" }
+      ]);
+      const [showNotifications, setShowNotifications] = useState(false);
+      const [presentationMode, setPresentationMode] = useState(false);
+      const [activeDemoStep, setActiveDemoStep] = useState(null);
+      const [demoProgress, setDemoProgress] = useState(0);
+
+      // AI Interactive State
+      const [aiScheduleApplied, setAiScheduleApplied] = useState(false);
+      const [aiRouteApplied, setAiRouteApplied] = useState(false);
+      const [aiPlatformApplied, setAiPlatformApplied] = useState(false);
+      const [aiSequencingApplied, setAiSequencingApplied] = useState(false);
+      const [commentText, setCommentText] = useState("");
+
+      // Map Layers
+      const [layers, setLayers] = useState({
+        trains: true,
+        tracks: true,
+        signals: true,
+        heatmap: false,
+        edgeNodes: true,
+        stations: true
+      });
+
+      // Simulation engine tick
+      useEffect(() => {
+        const interval = setInterval(() => {
+          setTrains(prevTrains =>
+            prevTrains.map(t => {
+              let newProgress = t.progress + 0.008;
+              if (newProgress >= 1) {
+                newProgress = 0;
+              }
+              return { ...t, progress: newProgress };
+            })
+          );
+        }, 150);
+        return () => clearInterval(interval);
+      }, []);
+
+      // Auto Demo Runner
+      const runFullDemo = () => {
+        setActiveDemoStep(1);
+        setDemoProgress(0);
+        setActiveTab("dashboard");
+
+        const steps = [
+          { step: 1, text: "Step 1/15: Initializing Edge Sensor Streams across India..." },
+          { step: 2, text: "Step 2/15: Live Telemetry streaming to local Edge Nodes..." },
+          { step: 3, text: "Step 3/15: AI identifies congestion hotspot near Kanpur Central." },
+          { step: 4, text: "Step 4/15: Train 12002 delayed by +14 min. Propagating delay curve." },
+          { step: 5, text: "Step 5/15: Edge AI recommends dynamic headway rescheduling." },
+          { step: 6, text: "Step 6/15: Applying AI Schedule Optimization (-38% predicted delay)." },
+          { step: 7, text: "Step 7/15: Resolving Junction J-04 Conflict via Train Sequencing." },
+          { step: 8, text: "Step 8/15: Smart Platform Allocation at New Delhi adjusted to P4." },
+          { step: 9, text: "Step 9/15: Triggering Simulated Failover on EDGE-NR-07." },
+          { step: 10, text: "Step 10/15: Adjacent Edge Nodes (NR-08, WR-02) ingest load in 28ms." },
+          { step: 11, text: "Step 11/15: Thermal Heatmap detection alerted on SEC-NR-103." },
+          { step: 12, text: "Step 12/15: Autonomous speed advisory dispatched to locomotive cab." },
+          { step: 13, text: "Step 13/15: Weather barrier encountered at Guwahati corridor." },
+          { step: 14, text: "Step 14/15: Network throughput recovered to +24% efficiency." },
+          { step: 15, text: "Step 15/15: Demonstration complete. All Edge metrics optimal." }
+        ];
+
+        let current = 0;
+        const demoInterval = setInterval(() => {
+          current++;
+          if (current <= 15) {
+            setActiveDemoStep(current);
+            setDemoProgress(Math.round((current / 15) * 100));
+            if (current === 6) setAiScheduleApplied(true);
+            if (current === 8) setAiPlatformApplied(true);
+            if (current === 9) {
+              setEdgeNodes(prev => prev.map(n => n.id === "EDGE-NR-07" ? { ...n, status: "Offline", cpu: 0 } : n));
+            }
+            if (current === 10) {
+              setEdgeNodes(prev => prev.map(n => n.id === "EDGE-NR-08" ? { ...n, cpu: 78 } : n));
+            }
+          } else {
+            clearInterval(demoInterval);
+            setTimeout(() => {
+              setActiveDemoStep(null);
+            }, 4000);
+          }
+        }, 4000);
+      };
+
+      // Edge Failover Simulation Handler
+      const triggerEdgeFailover = () => {
+        setEdgeNodes(prev =>
+          prev.map(n => {
+            if (n.id === "EDGE-NR-07") {
+              return { ...n, status: n.status === "Online" ? "Offline" : "Online", cpu: n.status === "Online" ? 0 : 54 };
+            }
+            if (n.id === "EDGE-NR-08") {
+              return { ...n, cpu: n.status === "Online" ? 79 : 48 };
+            }
+            return n;
+          })
+        );
+      };
+
+      // Search Filtering
+      const searchResults = useMemo(() => {
+        if (!searchQuery.trim()) return null;
+        const q = searchQuery.toLowerCase();
+        const matchedTrains = trains.filter(t => t.name.toLowerCase().includes(q) || t.id.includes(q));
+        const matchedStations = STATIONS.filter(s => s.name.toLowerCase().includes(q) || s.id.toLowerCase().includes(q));
+        const matchedSections = TRACK_SECTIONS.filter(sec => sec.id.toLowerCase().includes(q));
+        return { matchedTrains, matchedStations, matchedSections };
+      }, [searchQuery, trains]);
+
+      // Filtered Data based on Selected Zone
+      const filteredStations = selectedZone === "All India" ? STATIONS : STATIONS.filter(s => s.zone === selectedZone);
+      const filteredTrains = selectedZone === "All India" ? trains : trains.filter(t => {
+        const fromSt = STATIONS.find(s => s.id === t.currentFrom);
+        return fromSt && fromSt.zone === selectedZone;
+      });
+
+      return (
+        <div className={`min-h-screen flex flex-col ${presentationMode ? "p-4 bg-slate-950 scale-95" : ""}`}>
+          
+          {/* TOP ANNOUNCEMENT BANNER */}
+          <div className="bg-gradient-to-r from-cyan-950 via-slate-900 to-indigo-950 border-b border-cyan-800/40 px-4 py-2 text-xs flex justify-between items-center text-cyan-300">
+            <div className="flex items-center space-x-2">
+              <span className="inline-block w-2 h-2 rounded-full bg-emerald-400 animate-ping"></span>
+              <span className="font-semibold text-white tracking-wide">DISTRIBUTED EDGE AI TESTBED</span>
+              <span className="text-slate-400">| Low-Latency Railway Operations & Autonomous Rescheduling</span>
+            </div>
+            <div className="flex items-center space-x-4">
+              <span className="bg-cyan-900/60 border border-cyan-500/30 px-2 py-0.5 rounded text-[11px] font-mono text-cyan-200">
+                SIMULATION DATA ACTIVE
+              </span>
+              <button 
+                onClick={() => {
+                  navigator.clipboard.writeText(window.location.href);
+                  alert("Project URL copied to clipboard for presentation!");
+                }} 
+                className="hover:text-white flex items-center space-x-1 transition text-slate-300">
+                <i data-lucide="share-2" className="w-3.5 h-3.5 inline"></i>
+                <span>Share Project</span>
+              </button>
+            </div>
+          </div>
+
+          {/* MAIN HEADER & BRAND */}
+          <header className="bg-slate-900/90 backdrop-blur border-b border-slate-800 sticky top-0 z-40 px-4 lg:px-8 py-3 flex flex-wrap items-center justify-between gap-4">
+            <div className="flex items-center space-x-3 cursor-pointer" onClick={() => setActiveTab("dashboard")}>
+              <div className="w-10 h-10 rounded-xl bg-gradient-to-br from-cyan-500 to-blue-600 flex items-center justify-center shadow-lg shadow-cyan-500/20 text-white font-bold text-xl">
+                RN
+              </div>
+              <div>
+                <div className="flex items-center space-x-2">
+                  <h1 className="font-extrabold text-lg lg:text-xl tracking-tight text-white">RailNetra AI Control Center</h1>
+                  <span className="bg-emerald-500/20 border border-emerald-500/40 text-emerald-400 text-[10px] px-2 py-0.5 rounded-full font-medium flex items-center gap-1">
+                    <span className="w-1.5 h-1.5 rounded-full bg-emerald-400"></span> System Operational
+                  </span>
+                </div>
+                <p className="text-xs text-slate-400">AI-powered railway traffic management & edge optimization</p>
+              </div>
+            </div>
+
+            {/* SEARCH BAR */}
+            <div className="relative flex-1 max-w-md mx-2">
+              <div className="relative">
+                <input
+                  type="text"
+                  value={searchQuery}
+                  onChange={(e) => setSearchQuery(e.target.value)}
+                  placeholder="Search train (12301, Rajdhani), station (NDLS), section..."
+                  className="w-full bg-slate-950 border border-slate-700/80 rounded-lg pl-9 pr-4 py-2 text-sm text-slate-200 placeholder-slate-500 focus:outline-none focus:border-cyan-500 transition shadow-inner"
+                />
+                <span className="absolute left-3 top-2.5 text-slate-500">🔍</span>
+                {searchQuery && (
+                  <button onClick={() => setSearchQuery("")} className="absolute right-3 top-2.5 text-slate-400 hover:text-white text-xs">✕</button>
+                )}
+              </div>
+
+              {/* SEARCH AUTOCOMPLETE DROPDOWN */}
+              {searchResults && (
+                <div className="absolute top-12 left-0 right-0 bg-slate-900 border border-slate-700 rounded-xl shadow-2xl z-50 p-2 max-h-80 overflow-y-auto">
+                  {searchResults.matchedTrains.length > 0 && (
+                    <div className="mb-2">
+                      <div className="text-[11px] font-bold text-cyan-400 uppercase tracking-wider px-2 py-1">Trains</div>
+                      {searchResults.matchedTrains.map(t => (
+                        <div
+                          key={t.id}
+                          onClick={() => { setSelectedTrain(t); setSearchQuery(""); setActiveTab("trains"); }}
+                          className="px-2 py-1.5 hover:bg-slate-800 rounded cursor-pointer flex justify-between items-center text-sm"
+                        >
+                          <span className="text-white font-medium">{t.id} - {t.name}</span>
+                          <span className="text-xs text-cyan-300 font-mono">{t.status}</span>
+                        </div>
+                      ))}
+                    </div>
+                  )}
+                  {searchResults.matchedStations.length > 0 && (
+                    <div className="mb-2">
+                      <div className="text-[11px] font-bold text-amber-400 uppercase tracking-wider px-2 py-1">Stations</div>
+                      {searchResults.matchedStations.map(s => (
+                        <div
+                          key={s.id}
+                          onClick={() => { setSelectedStation(s); setSearchQuery(""); setActiveTab("stations"); }}
+                          className="px-2 py-1.5 hover:bg-slate-800 rounded cursor-pointer flex justify-between items-center text-sm"
+                        >
+                          <span className="text-white">{s.name} ({s.id})</span>
+                          <span className="text-xs text-slate-400">{s.zone}</span>
+                        </div>
+                      ))}
+                    </div>
+                  )}
+                  {searchResults.matchedTrains.length === 0 && searchResults.matchedStations.length === 0 && (
+                    <div className="p-3 text-center text-slate-400 text-xs">No trains or stations matching "{searchQuery}"</div>
+                  )}
+                </div>
+              )}
+            </div>
+
+            {/* TOP ACTIONS */}
+            <div className="flex items-center space-x-2">
+              <button
+                onClick={runFullDemo}
+                className="bg-gradient-to-r from-cyan-600 to-blue-600 hover:from-cyan-500 hover:to-blue-500 text-white text-xs font-semibold px-3 py-2 rounded-lg shadow-lg flex items-center gap-1.5 transition"
+              >
+                <span>▶</span> START FULL DEMO (90s)
+              </button>
+
+              <div className="relative">
+                <button
+                  onClick={() => setShowNotifications(!showNotifications)}
+                  className="p-2 rounded-lg bg-slate-800 border border-slate-700 hover:bg-slate-700 relative text-slate-300"
+                >
+                  🔔
+                  <span className="absolute top-1 right-1 w-2 h-2 rounded-full bg-cyan-400"></span>
+                </button>
+
+                {showNotifications && (
+                  <div className="absolute right-0 top-11 w-80 bg-slate-900 border border-slate-700 rounded-xl shadow-2xl z-50 p-3">
+                    <div className="flex justify-between items-center pb-2 border-b border-slate-800">
+                      <h4 className="text-xs font-bold text-white uppercase tracking-wider">Operational Alerts</h4>
+                      <span className="text-[10px] text-cyan-400 font-mono">2 unread</span>
+                    </div>
+                    <div className="space-y-2 mt-2">
+                      {notifications.map(n => (
+                        <div key={n.id} className="p-2 bg-slate-950 rounded border border-slate-800/80 text-xs">
+                          <div className="flex justify-between text-white font-medium">
+                            <span>{n.title}</span>
+                            <span className="text-[10px] text-slate-500">{n.time}</span>
+                          </div>
+                          <p className="text-slate-400 text-[11px] mt-0.5">{n.desc}</p>
+                        </div>
+                      ))}
+                    </div>
+                  </div>
+                )}
+              </div>
+            </div>
+          </header>
+
+          {/* LIVE DEMO PROGRESS MODAL / OVERLAY */}
+          {activeDemoStep && (
+            <div className="bg-cyan-950/90 border-b border-cyan-500/50 p-3 px-6 flex items-center justify-between text-white text-sm shadow-xl sticky top-[65px] z-30">
+              <div className="flex items-center space-x-3">
+                <div className="w-4 h-4 border-2 border-cyan-400 border-t-transparent rounded-full animate-spin"></div>
+                <span className="font-semibold text-cyan-300">{activeDemoStep ? `Step ${activeDemoStep} of 15` : ''}</span>
+                <span className="text-slate-200">
+                  {activeDemoStep === 1 && "Booting Edge nodes & connecting simulated railway topology..."}
+                  {activeDemoStep === 2 && "Ingesting 1,200 telemetry points per second across track sections..."}
+                  {activeDemoStep === 3 && "AI Inference detects congestion building on SEC-NR-101."}
+                  {activeDemoStep === 4 && "Train 12002 delay propagated: +14m predicted knock-on impact."}
+                  {activeDemoStep === 5 && "Edge AI computing local re-sequencing and speed advisories..."}
+                  {activeDemoStep === 6 && "Autonomous Schedule Optimization applied! Delay reduced by 38%."}
+                  {activeDemoStep === 7 && "Resolving Junction J-04 crossover conflict between Rajdhani & Shatabdi."}
+                  {activeDemoStep === 8 && "Platform 4 reallocated at NDLS to prevent inbound bottleneck."}
+                  {activeDemoStep === 9 && "SIMULATING EDGE NODE FAILURE: EDGE-NR-07 going offline..."}
+                  {activeDemoStep === 10 && "Dynamic failover completed! EDGE-NR-08 absorbed task queues in 28ms."}
+                  {activeDemoStep === 11 && "Thermal sensor TS-18 triggered 46°C heat threshold on SEC-NR-103."}
+                  {activeDemoStep === 12 && "Speed restriction (TSL) automated to avert rail buckling."}
+                  {activeDemoStep === 13 && "Weather advisory: Guwahati corridor headway widened safely."}
+                  {activeDemoStep === 14 && "Overall section throughput maximized to +24%."}
+                  {activeDemoStep === 15 && "Full automated demonstration completed successfully."}
+                </span>
+              </div>
+              <div className="w-48 bg-slate-800 rounded-full h-2 overflow-hidden border border-cyan-700/50">
+                <div className="bg-cyan-400 h-full transition-all duration-300" style={{ width: `${demoProgress}%` }}></div>
+              </div>
+            </div>
+          )}
+
+          {/* MAIN NAVIGATION BAR */}
+          <nav className="bg-slate-900 border-b border-slate-800 px-4 lg:px-8 py-2 overflow-x-auto flex space-x-1 text-sm font-medium">
+            {[
+              { id: "dashboard", label: "Dashboard", icon: "📊" },
+              { id: "livemap", label: "Live India Map", icon: "🗺" },
+              { id: "trains", label: "Trains", icon: "🚆" },
+              { id: "stations", label: "Stations & Platforms", icon: "🏢" },
+              { id: "ai", label: "AI Optimization", icon: "🧠" },
+              { id: "alerts", label: "Alert Center", icon: "⚠" },
+              { id: "analytics", label: "Analytics & Reports", icon: "📈" },
+              { id: "simulation", label: "Simulation Lab", icon: "▶" },
+              { id: "system", label: "Edge vs Cloud", icon: "⚡" }
+            ].map(tab => (
+              <button
+                key={tab.id}
+                onClick={() => setActiveTab(tab.id)}
+                className={`px-3.5 py-1.5 rounded-lg flex items-center space-x-1.5 whitespace-nowrap transition ${
+                  activeTab === tab.id
+                    ? "bg-cyan-500 text-slate-950 font-bold shadow-md shadow-cyan-500/20"
+                    : "text-slate-400 hover:text-slate-200 hover:bg-slate-800/60"
+                }`}
+              >
+                <span>{tab.icon}</span>
+                <span>{tab.label}</span>
+              </button>
+            ))}
+          </nav>
+
+          {/* MAIN CONTENT ROUTING */}
+          <main className="flex-1 p-4 lg:p-6 space-y-6">
+
+            {/* VIEW 1: DASHBOARD (HOME) */}
+            {activeTab === "dashboard" && (
+              <div className="space-y-6">
+                
+                {/* 6 TOP KPI CARDS */}
+                <div className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-6 gap-3 lg:gap-4">
+                  {[
+                    { label: "Active Trains", val: "128", unit: "in-transit", color: "text-cyan-400", change: "+12 from 1h ago", icon: "🚆" },
+                    { label: "On-Time Trains", val: "94", unit: "73.4%", color: "text-emerald-400", change: "↑ 4.2% AI boost", icon: "🟢" },
+                    { label: "Delayed Trains", val: "21", unit: "avg 6.2m", color: "text-amber-400", change: "↓ 38% optimized", icon: "🔴" },
+                    { label: "Active Alerts", val: alerts.filter(a => a.status === "Unresolved").length.toString(), unit: "2 critical", color: "text-rose-400", change: "1 conflict resolved", icon: "⚠" },
+                    { label: "Avg Decision Latency", val: "38 ms", unit: "Edge local", color: "text-indigo-400", change: "Cloud: 180 ms", icon: "⚡" },
+                    { label: "Section Throughput", val: "+24%", unit: "high capacity", color: "text-teal-400", change: "Max flow model", icon: "📈" }
+                  ].map((card, i) => (
+                    <div key={i} className="bg-slate-900 border border-slate-800 rounded-xl p-3.5 flex flex-col justify-between hover:border-slate-700 transition">
+                      <div className="flex justify-between items-start">
+                        <span className="text-xs text-slate-400 font-medium">{card.label}</span>
+                        <span>{card.icon}</span>
+                      </div>
+                      <div className="my-1.5">
+                        <div className={`text-2xl font-black font-mono ${card.color}`}>{card.val}</div>
+                        <div className="text-[11px] text-slate-500">{card.unit}</div>
+                      </div>
+                      <div className="text-[10px] text-slate-400 font-mono border-t border-slate-800/80 pt-1">
+                        {card.change}
+                      </div>
+                    </div>
+                  ))}
+                </div>
+
+                {/* ZONE SELECTOR & MAP HEADER */}
+                <div className="bg-slate-900 border border-slate-800 rounded-2xl p-4 lg:p-6 space-y-4">
+                  <div className="flex flex-wrap justify-between items-center gap-4">
+                    <div>
+                      <h2 className="text-lg font-bold text-white flex items-center gap-2">
+                        <span>Live India Railway Network & Edge Map</span>
+                        <span className="bg-cyan-500/10 text-cyan-400 border border-cyan-500/30 text-xs px-2 py-0.5 rounded font-mono">
+                          REAL-TIME SIMULATED
+                        </span>
+                      </h2>
+                      <p className="text-xs text-slate-400">Click any train, station, or section to open operational telemetry.</p>
+                    </div>
+
+                    {/* Zone Selector */}
+                    <div className="flex items-center space-x-2">
+                      <label className="text-xs text-slate-400">Select Railway Zone:</label>
+                      <select
+                        value={selectedZone}
+                        onChange={(e) => setSelectedZone(e.target.value)}
+                        className="bg-slate-950 border border-slate-700 text-xs rounded-lg px-3 py-1.5 text-slate-200 focus:outline-none focus:border-cyan-500"
+                      >
+                        <option value="All India">All India (National Grid)</option>
+                        <option value="Northern Railway">Northern Railway (NR)</option>
+                        <option value="Western Railway">Western Railway (WR)</option>
+                        <option value="Eastern Railway">Eastern Railway (ER)</option>
+                        <option value="Southern Railway">Southern Railway (SR)</option>
+                      </select>
+                    </div>
+                  </div>
+
+                  {/* MAP LAYER CONTROLS */}
+                  <div className="flex flex-wrap gap-2 text-xs border-y border-slate-800/80 py-2">
+                    <span className="text-slate-500 font-semibold my-auto">Map Layers:</span>
+                    {Object.keys(layers).map(k => (
+                      <button
+                        key={k}
+                        onClick={() => setLayers({ ...layers, [k]: !layers[k] })}
+                        className={`px-2.5 py-1 rounded-md capitalize transition ${
+                          layers[k] ? "bg-slate-800 text-cyan-300 border border-cyan-500/40" : "bg-slate-950 text-slate-500 border border-slate-800"
+                        }`}
+                      >
+                        {k === "heatmap" ? "🔥 Heatmap Layer" : k}
+                      </button>
+                    ))}
+                  </div>
+
+                  {/* BIG INTERACTIVE MAP CANVAS CONTAINER */}
+                  <div className="grid grid-cols-1 lg:grid-cols-3 gap-4">
+                    <div className="lg:col-span-2 bg-slate-950 rounded-xl border border-slate-800 relative h-[480px] overflow-hidden flex items-center justify-center">
+                      <LiveIndiaMap 
+                        trains={filteredTrains} 
+                        stations={filteredStations} 
+                        sections={TRACK_SECTIONS} 
+                        edgeNodes={edgeNodes}
+                        layers={layers}
+                        onSelectTrain={(t) => { setSelectedTrain(t); }}
+                        onSelectStation={(s) => { setSelectedStation(s); }}
+                        selectedTrain={selectedTrain}
+                      />
+                    </div>
+
+                    {/* LIVE RIGHT-SIDE TELEMETRY PANEL */}
+                    <div className="bg-slate-950 rounded-xl border border-slate-800 p-4 flex flex-col justify-between space-y-3">
+                      <div>
+                        <div className="flex justify-between items-center border-b border-slate-800 pb-2">
+                          <span className="text-xs font-bold text-slate-400 uppercase tracking-wider">Selected Train Monitor</span>
+                          <span className={`text-xs px-2 py-0.5 rounded font-mono ${selectedTrain.status === "Running" ? "bg-emerald-500/20 text-emerald-400" : "bg-amber-500/20 text-amber-400"}`}>
+                            {selectedTrain.status}
+                          </span>
+                        </div>
+
+                        <div className="mt-3 space-y-2">
+                          <div className="flex justify-between">
+                            <span className="text-sm font-bold text-white">{selectedTrain.name}</span>
+                            <span className="text-xs font-mono text-cyan-400">#{selectedTrain.id}</span>
+                          </div>
+                          
+                          <div className="grid grid-cols-2 gap-2 text-xs bg-slate-900/80 p-2.5 rounded-lg border border-slate-800/80">
+                            <div>
+                              <div className="text-slate-500">Current Section</div>
+                              <div className="font-mono text-slate-200 font-semibold">{selectedTrain.section}</div>
+                            </div>
+                            <div>
+                              <div className="text-slate-500">Live Speed</div>
+                              <div className="font-mono text-cyan-400 font-bold">{selectedTrain.speed} km/h</div>
+                            </div>
+                            <div>
+                              <div className="text-slate-500">Assigned Platform</div>
+                              <div className="font-mono text-slate-200">{selectedTrain.platform}</div>
+                            </div>
+                            <div>
+                              <div className="text-slate-500">Current Delay</div>
+                              <div className="font-mono text-amber-400 font-bold">+{selectedTrain.delay} min</div>
+                            </div>
+                            <div>
+                              <div className="text-slate-500">Handling Edge Node</div>
+                              <div className="font-mono text-indigo-300">{selectedTrain.edgeNode}</div>
+                            </div>
+                            <div>
+                              <div className="text-slate-500">Track Telemetry</div>
+                              <div className="font-mono text-emerald-400">{selectedTrain.trackCondition}</div>
+                            </div>
+                          </div>
+
+                          {/* Mini visual route path */}
+                          <div className="mt-2 text-xs">
+                            <div className="text-slate-500 mb-1">Route Progression:</div>
+                            <div className="flex items-center space-x-1 text-[11px] font-mono bg-slate-900 p-2 rounded border border-slate-800">
+                              {selectedTrain.route.map((st, idx) => (
+                                <React.Fragment key={st}>
+                                  <span className={`px-1.5 py-0.5 rounded ${st === selectedTrain.currentFrom || st === selectedTrain.currentTo ? "bg-cyan-500/20 text-cyan-300 font-bold" : "text-slate-400"}`}>
+                                    {st}
+                                  </span>
+                                  {idx < selectedTrain.route.length - 1 && <span className="text-slate-600">→</span>}
+                                </React.Fragment>
+                              ))}
+                            </div>
+                          </div>
+                        </div>
+                      </div>
+
+                      <div className="space-y-2 pt-2 border-t border-slate-800">
+                        <button
+                          onClick={() => setActiveTab("ai")}
+                          className="w-full bg-cyan-600 hover:bg-cyan-500 text-slate-950 font-bold text-xs py-2 rounded-lg transition flex items-center justify-center gap-1 shadow-md shadow-cyan-600/20"
+                        >
+                          <span>🧠</span> Ask AI to Optimize Schedule
+                        </button>
+                        <button
+                          onClick={() => setActiveTab("trains")}
+                          className="w-full bg-slate-800 hover:bg-slate-700 text-slate-300 text-xs py-2 rounded-lg transition"
+                        >
+                          View Full Locomotive Telemetry
+                        </button>
+                      </div>
+                    </div>
+                  </div>
+                </div>
+
+                {/* DASHBOARD BOTTOM: QUICK AI INSIGHTS & ALERT SNAPSHOT */}
+                <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
+                  {/* AI Quick Recommendation Card */}
+                  <div className="bg-slate-900 border border-slate-800 rounded-xl p-4">
+                    <div className="flex justify-between items-center border-b border-slate-800 pb-2">
+                      <h3 className="text-sm font-bold text-white flex items-center gap-1.5">
+                        <span>🧠</span> Active AI Recommendation
+                      </h3>
+                      <span className="text-[10px] bg-indigo-500/20 text-indigo-300 border border-indigo-500/40 px-2 py-0.5 rounded font-mono">
+                        Node: EDGE-NR-07
+                      </span>
+                    </div>
+
+                    <div className="mt-3 space-y-2 text-xs">
+                      <div className="bg-slate-950 p-3 rounded-lg border border-slate-800/80">
+                        <div className="font-semibold text-cyan-300">Action: Dynamic Headway Spacing & Junction Hold</div>
+                        <p className="text-slate-400 mt-1">
+                          Hold Train 12002 Shatabdi at Signal SIG-104 for 45s before entering Kanpur Crossover. 
+                          Prevents intersection deadlock with Vande Bharat Express.
+                        </p>
+                      </div>
+
+                      <div className="grid grid-cols-3 gap-2 text-center">
+                        <div className="bg-slate-950 p-2 rounded border border-slate-800">
+                          <div className="text-slate-500 text-[10px]">Estimated Delay</div>
+                          <div className="text-emerald-400 font-bold font-mono">-3.1 min</div>
+                        </div>
+                        <div className="bg-slate-950 p-2 rounded border border-slate-800">
+                          <div className="text-slate-500 text-[10px]">Throughput</div>
+                          <div className="text-cyan-400 font-bold font-mono">+18%</div>
+                        </div>
+                        <div className="bg-slate-950 p-2 rounded border border-slate-800">
+                          <div className="text-slate-500 text-[10px]">Risk Score</div>
+                          <div className="text-emerald-400 font-bold font-mono">Low (0.04)</div>
+                        </div>
+                      </div>
+
+                      <div className="flex space-x-2 pt-2">
+                        <button
+                          onClick={() => {
+                            setAiScheduleApplied(true);
+                            alert("Simulation Applied: AI recommendation enforced on simulated controller.");
+                          }}
+                          className={`flex-1 py-1.5 rounded-lg font-bold text-xs transition ${
+                            aiScheduleApplied ? "bg-emerald-600 text-white" : "bg-cyan-500 text-slate-950 hover:bg-cyan-400"
+                          }`}
+                        >
+                          {aiScheduleApplied ? "✓ Recommendation Enforced" : "Apply to Simulation"}
+                        </button>
+                        <button onClick={() => setActiveTab("ai")} className="px-3 py-1.5 bg-slate-800 text-slate-300 hover:text-white rounded-lg text-xs">
+                          Compare Details
+                        </button>
+                      </div>
+                    </div>
+                  </div>
+
+                  {/* Alert snapshot */}
+                  <div className="bg-slate-900 border border-slate-800 rounded-xl p-4 flex flex-col justify-between">
+                    <div>
+                      <div className="flex justify-between items-center border-b border-slate-800 pb-2">
+                        <h3 className="text-sm font-bold text-white flex items-center gap-1.5">
+                          <span>⚠</span> Priority Operational Alerts
+                        </h3>
+                        <button onClick={() => setActiveTab("alerts")} className="text-[11px] text-cyan-400 hover:underline">
+                          View all ({alerts.length})
+                        </button>
+                      </div>
+
+                      <div className="mt-3 space-y-2">
+                        {alerts.slice(0, 2).map(alt => (
+                          <div key={alt.id} className="bg-slate-950 p-2.5 rounded-lg border border-slate-800 text-xs flex justify-between items-start">
+                            <div>
+                              <div className="flex items-center space-x-2">
+                                <span className={`w-2 h-2 rounded-full ${alt.severity === "Critical" ? "bg-rose-500" : "bg-amber-500"}`}></span>
+                                <span className="font-bold text-white">{alt.type}</span>
+                                <span className="text-[10px] text-slate-500 font-mono">{alt.id}</span>
+                              </div>
+                              <p className="text-slate-400 text-[11px] mt-1">{alt.description}</p>
+                            </div>
+                            <button
+                              onClick={() => {
+                                setSelectedTrain(trains[0]);
+                                setActiveTab("alerts");
+                              }}
+                              className="px-2 py-1 bg-slate-800 hover:bg-slate-700 text-cyan-300 text-[10px] rounded shrink-0 ml-2"
+                            >
+                              Action
+                            </button>
+                          </div>
+                        ))}
+                      </div>
+                    </div>
+
+                    <div className="text-[11px] text-slate-500 flex justify-between items-center pt-2 border-t border-slate-800/80">
+                      <span>Edge Autonomous Safety: Interlocking Layer Active</span>
+                      <span className="text-emerald-400 font-mono">0 Accidents / 100% Fail-Safe</span>
+                    </div>
+                  </div>
+                </div>
+
+              </div>
+            )}
+
+            {/* VIEW 2: FULL LIVE MAP */}
+            {activeTab === "livemap" && (
+              <div className="space-y-4">
+                <div className="flex justify-between items-center">
+                  <h2 className="text-lg font-bold text-white">Full Screen India Live Railway Map</h2>
+                  <span className="text-xs text-slate-400">Interactive Canvas Simulation with Collision Avoidance Geometry</span>
+                </div>
+                <div className="bg-slate-950 rounded-xl border border-slate-800 h-[650px] relative overflow-hidden flex items-center justify-center">
+                  <LiveIndiaMap 
+                    trains={filteredTrains} 
+                    stations={filteredStations} 
+                    sections={TRACK_SECTIONS} 
+                    edgeNodes={edgeNodes}
+                    layers={layers}
+                    onSelectTrain={(t) => setSelectedTrain(t)}
+                    onSelectStation={(s) => setSelectedStation(s)}
+                    selectedTrain={selectedTrain}
+                  />
+                </div>
+              </div>
+            )}
+
+            {/* VIEW 3: TRAINS DATABASE & TRACKING */}
+            {activeTab === "trains" && (
+              <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
+                <div className="lg:col-span-2 space-y-4">
+                  <div className="flex justify-between items-center">
+                    <h2 className="text-lg font-bold text-white">Active Trains in Transit ({trains.length})</h2>
+                    <span className="text-xs bg-slate-900 border border-slate-800 px-2 py-1 rounded text-slate-400">
+                      Zone: {selectedZone}
+                    </span>
+                  </div>
+
+                  <div className="bg-slate-900 border border-slate-800 rounded-xl overflow-hidden">
+                    <table className="w-full text-left text-xs">
+                      <thead className="bg-slate-950 text-slate-400 border-b border-slate-800 uppercase tracking-wider font-mono text-[10px]">
+                        <tr>
+                          <th className="p-3">Train No & Name</th>
+                          <th className="p-3">Type</th>
+                          <th className="p-3">Speed</th>
+                          <th className="p-3">Delay</th>
+                          <th className="p-3">Current Section</th>
+                          <th className="p-3">Action</th>
+                        </tr>
+                      </thead>
+                      <tbody className="divide-y divide-slate-800/60 font-medium">
+                        {trains.map(t => (
+                          <tr 
+                            key={t.id} 
+                            onClick={() => setSelectedTrain(t)}
+                            className={`cursor-pointer transition ${selectedTrain.id === t.id ? "bg-cyan-950/40 text-cyan-200" : "hover:bg-slate-800/50 text-slate-300"}`}
+                          >
+                            <td className="p-3 font-bold text-white">
+                              <div>{t.name}</div>
+                              <span className="text-[10px] font-mono text-slate-400">#{t.id}</span>
+                            </td>
+                            <td className="p-3">
+                              <span className="px-2 py-0.5 rounded bg-slate-800 text-[10px]">{t.type}</span>
+                            </td>
+                            <td className="p-3 font-mono">{t.speed} km/h</td>
+                            <td className="p-3 font-mono">
+                              <span className={t.delay > 0 ? "text-amber-400 font-bold" : "text-emerald-400"}>
+                                {t.delay > 0 ? `+${t.delay}m` : "On-time"}
+                              </span>
+                            </td>
+                            <td className="p-3 font-mono text-slate-400">{t.section}</td>
+                            <td className="p-3">
+                              <button 
+                                onClick={(e) => { e.stopPropagation(); setSelectedTrain(t); setActiveTab("ai"); }}
+                                className="px-2 py-1 bg-cyan-600/30 hover:bg-cyan-600 text-cyan-300 hover:text-slate-950 rounded text-[10px] font-bold transition"
+                              >
+                                Optimize
+                              </button>
+                            </td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  </div>
+                </div>
+
+                {/* Train Detail Inspector */}
+                <div className="bg-slate-900 border border-slate-800 rounded-xl p-5 space-y-4">
+                  <div className="border-b border-slate-800 pb-3 flex justify-between items-center">
+                    <div>
+                      <h3 className="font-bold text-base text-white">{selectedTrain.name}</h3>
+                      <div className="text-xs font-mono text-cyan-400">Train #{selectedTrain.id} • {selectedTrain.priority} Priority</div>
+                    </div>
+                    <span className="px-2 py-1 bg-emerald-500/20 text-emerald-400 rounded text-xs font-bold">{selectedTrain.status}</span>
+                  </div>
+
+                  <div className="space-y-3 text-xs">
+                    <div className="grid grid-cols-2 gap-2">
+                      <div className="bg-slate-950 p-2 rounded border border-slate-800">
+                        <span className="text-slate-500">Live Speed</span>
+                        <div className="text-base font-bold font-mono text-cyan-400">{selectedTrain.speed} km/h</div>
+                      </div>
+                      <div className="bg-slate-950 p-2 rounded border border-slate-800">
+                        <span className="text-slate-500">Track Latency</span>
+                        <div className="text-base font-bold font-mono text-indigo-400">24 ms</div>
+                      </div>
+                    </div>
+
+                    <div className="bg-slate-950 p-3 rounded-lg border border-slate-800 space-y-2">
+                      <div className="flex justify-between">
+                        <span className="text-slate-400">Handled by Node:</span>
+                        <span className="font-mono text-white font-bold">{selectedTrain.edgeNode}</span>
+                      </div>
+                      <div className="flex justify-between">
+                        <span className="text-slate-400">Weather Condition:</span>
+                        <span className="text-slate-200">{selectedTrain.weather}</span>
+                      </div>
+                      <div className="flex justify-between">
+                        <span className="text-slate-400">Track State:</span>
+                        <span className="text-emerald-400 font-semibold">{selectedTrain.trackCondition}</span>
+                      </div>
+                    </div>
+
+                    <div>
+                      <h4 className="font-bold text-slate-300 mb-2">Locomotive Route Progress</h4>
+                      <div className="space-y-2 pl-2 border-l-2 border-cyan-500/40">
+                        {selectedTrain.route.map((st, i) => (
+                          <div key={st} className="flex justify-between items-center text-xs">
+                            <span className={i === 0 ? "text-emerald-400 font-bold" : i === selectedTrain.route.length - 1 ? "text-cyan-400 font-bold" : "text-slate-300"}>
+                              {st} - Station Stop
+                            </span>
+                            <span className="text-[10px] font-mono text-slate-500">
+                              {i === 0 ? "Departed 12:40" : i === 1 ? "Passing 14:38" : "ETA 19:20"}
+                            </span>
+                          </div>
+                        ))}
+                      </div>
+                    </div>
+
+                    <button 
+                      onClick={() => setActiveTab("ai")}
+                      className="w-full bg-cyan-500 hover:bg-cyan-400 text-slate-950 font-bold py-2 rounded-lg transition text-xs shadow-lg shadow-cyan-500/20"
+                    >
+                      Run Dynamic AI Re-Scheduling
+                    </button>
+                  </div>
+                </div>
+              </div>
+            )}
+
+            {/* VIEW 4: STATIONS & PLATFORM ALLOCATION */}
+            {activeTab === "stations" && (
+              <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
+                <div className="space-y-4">
+                  <h2 className="text-lg font-bold text-white">Select Railway Station</h2>
+                  <div className="space-y-2">
+                    {STATIONS.map(s => (
+                      <div
+                        key={s.id}
+                        onClick={() => setSelectedStation(s)}
+                        className={`p-3 rounded-xl border cursor-pointer transition flex justify-between items-center ${
+                          selectedStation.id === s.id
+                            ? "bg-cyan-950/50 border-cyan-500 text-white"
+                            : "bg-slate-900 border-slate-800 text-slate-300 hover:border-slate-700"
+                        }`}
+                      >
+                        <div>
+                          <div className="font-bold">{s.name} ({s.id})</div>
+                          <div className="text-xs text-slate-400">{s.zone} • {s.platforms} Platforms</div>
+                        </div>
+                        <span className={`text-xs px-2 py-0.5 rounded font-mono ${s.status === "Normal" ? "bg-emerald-500/20 text-emerald-400" : "bg-amber-500/20 text-amber-400"}`}>
+                          {s.status}
+                        </span>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+
+                {/* Platform Occupancy Grid */}
+                <div className="lg:col-span-2 space-y-4 bg-slate-900 border border-slate-800 rounded-xl p-5">
+                  <div className="flex justify-between items-center border-b border-slate-800 pb-3">
+                    <div>
+                      <h3 className="text-base font-bold text-white">{selectedStation.name} Station ({selectedStation.id})</h3>
+                      <p className="text-xs text-slate-400">Live AI platform allocation & conflict mitigation matrix.</p>
+                    </div>
+                    <div className="text-xs text-cyan-300 font-mono bg-slate-950 px-2 py-1 rounded border border-slate-800">
+                      Weather: {selectedStation.weather}
+                    </div>
+                  </div>
+
+                  <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 gap-3">
+                    {Array.from({ length: 6 }).map((_, idx) => {
+                      const pNum = idx + 1;
+                      const isAssigned = pNum === 1 || pNum === 3 || pNum === 4;
+                      const trainName = pNum === 1 ? "12301 Rajdhani" : pNum === 3 ? "22436 Vande Bharat" : pNum === 4 ? "12002 Shatabdi" : "Empty";
+                      return (
+                        <div key={pNum} className={`p-3 rounded-lg border text-xs ${isAssigned ? "bg-slate-950 border-cyan-500/40" : "bg-slate-950/40 border-dashed border-slate-800 text-slate-500"}`}>
+                          <div className="flex justify-between font-bold">
+                            <span className="text-white">Platform {pNum}</span>
+                            <span className={isAssigned ? "text-cyan-400 font-mono" : "text-slate-600 font-mono"}>
+                              {isAssigned ? "OCCUPIED" : "AVAILABLE"}
+                            </span>
+                          </div>
+                          <div className="mt-2 text-slate-300 font-medium">
+                            {isAssigned ? trainName : "No train allotted"}
+                          </div>
+                          <div className="text-[10px] text-slate-500 mt-1">
+                            {isAssigned ? "Clearing in 12 min" : "Ready for route lock"}
+                          </div>
+                        </div>
+                      );
+                    })}
+                  </div>
+
+                  {/* AI Smart Platform Suggestion */}
+                  <div className="bg-cyan-950/30 border border-cyan-500/40 rounded-xl p-4 space-y-2">
+                    <div className="flex items-center space-x-2">
+                      <span className="text-base">🏢</span>
+                      <h4 className="font-bold text-sm text-cyan-300">AI Platform Allocation Advisor</h4>
+                    </div>
+                    <p className="text-xs text-slate-300">
+                      Upcoming Express Train 12840 requires inbound berth at 14:50. 
+                      Platform 2 is recommended over Platform 5 to eliminate crossover track interference with the departing Freight container line.
+                    </p>
+                    <div className="flex items-center space-x-3 pt-2">
+                      <button 
+                        onClick={() => {
+                          setAiPlatformApplied(true);
+                          alert("Platform 2 locked for Train 12840 on station interlock controller.");
+                        }}
+                        className={`px-4 py-1.5 rounded-lg text-xs font-bold transition ${
+                          aiPlatformApplied ? "bg-emerald-600 text-white" : "bg-cyan-500 hover:bg-cyan-400 text-slate-950"
+                        }`}
+                      >
+                        {aiPlatformApplied ? "✓ Platform 2 Locked" : "Accept Allocation"}
+                      </button>
+                      <button className="text-xs text-slate-400 hover:text-white">Reject & Manual Assign</button>
+                    </div>
+                  </div>
+                </div>
+              </div>
+            )}
+
+            {/* VIEW 5: AI OPTIMIZATION CENTER */}
+            {activeTab === "ai" && (
+              <div className="space-y-6">
+                <div>
+                  <h2 className="text-lg font-bold text-white flex items-center gap-2">
+                    <span>🧠</span> AI Optimization & Autonomous Decision Engine
+                  </h2>
+                  <p className="text-xs text-slate-400">
+                    Distributed Edge models solve mixed-integer linear programming (MILP) models locally in &lt;40ms.
+                  </p>
+                </div>
+
+                <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-4">
+                  {/* Module 1: Schedule Optimizer */}
+                  <div className="bg-slate-900 border border-slate-800 rounded-xl p-4 flex flex-col justify-between space-y-3 hover:border-cyan-500/50 transition">
+                    <div>
+                      <div className="text-cyan-400 font-bold text-sm mb-1">1. Schedule Optimization</div>
+                      <p className="text-xs text-slate-400">Reorders section slots based on live train priority and velocity profiles.</p>
+                      <div className="bg-slate-950 p-2.5 rounded my-2 text-xs font-mono">
+                        <div className="text-slate-400">Delay reduction: <span className="text-emerald-400 font-bold">38%</span></div>
+                        <div className="text-slate-400">Avg delay: <span className="text-amber-400">8.2m → 5.1m</span></div>
+                      </div>
+                    </div>
+                    <button
+                      onClick={() => {
+                        setAiScheduleApplied(!aiScheduleApplied);
+                      }}
+                      className={`w-full py-1.5 rounded-lg font-bold text-xs transition ${
+                        aiScheduleApplied ? "bg-emerald-600 text-white" : "bg-cyan-500 text-slate-950 hover:bg-cyan-400"
+                      }`}
+                    >
+                      {aiScheduleApplied ? "✓ Schedule Applied" : "Run Schedule AI"}
+                    </button>
+                  </div>
+
+                  {/* Module 2: Route Suggestion */}
+                  <div className="bg-slate-900 border border-slate-800 rounded-xl p-4 flex flex-col justify-between space-y-3 hover:border-cyan-500/50 transition">
+                    <div>
+                      <div className="text-cyan-400 font-bold text-sm mb-1">2. Route Optimizer</div>
+                      <p className="text-xs text-slate-400">Dynamic bypass around congested Kanpur sector via loop line.</p>
+                      <div className="bg-slate-950 p-2.5 rounded my-2 text-xs font-mono">
+                        <div className="text-slate-400">Travel time: <span className="text-emerald-400 font-bold">7h 52m</span> (was 8h 20m)</div>
+                        <div className="text-slate-400">Congestion: <span className="text-emerald-400">Low</span></div>
+                      </div>
+                    </div>
+                    <button
+                      onClick={() => setAiRouteApplied(!aiRouteApplied)}
+                      className={`w-full py-1.5 rounded-lg font-bold text-xs transition ${
+                        aiRouteApplied ? "bg-emerald-600 text-white" : "bg-cyan-500 text-slate-950 hover:bg-cyan-400"
+                      }`}
+                    >
+                      {aiRouteApplied ? "✓ Route Locked" : "Apply Route Bypass"}
+                    </button>
+                  </div>
+
+                  {/* Module 3: Platform Allocation */}
+                  <div className="bg-slate-900 border border-slate-800 rounded-xl p-4 flex flex-col justify-between space-y-3 hover:border-cyan-500/50 transition">
+                    <div>
+                      <div className="text-cyan-400 font-bold text-sm mb-1">3. Platform Allocation</div>
+                      <p className="text-xs text-slate-400">Resolves platform occupation conflicts and turnaround delays.</p>
+                      <div className="bg-slate-950 p-2.5 rounded my-2 text-xs font-mono">
+                        <div className="text-slate-400">Conflict risk: <span className="text-emerald-400 font-bold">0%</span></div>
+                        <div className="text-slate-400">Turnaround: <span className="text-cyan-400">-12 min</span></div>
+                      </div>
+                    </div>
+                    <button
+                      onClick={() => setAiPlatformApplied(!aiPlatformApplied)}
+                      className={`w-full py-1.5 rounded-lg font-bold text-xs transition ${
+                        aiPlatformApplied ? "bg-emerald-600 text-white" : "bg-cyan-500 text-slate-950 hover:bg-cyan-400"
+                      }`}
+                    >
+                      {aiPlatformApplied ? "✓ Platform Allocated" : "Allocate Smart Platform"}
+                    </button>
+                  </div>
+
+                  {/* Module 4: Train Sequencing */}
+                  <div className="bg-slate-900 border border-slate-800 rounded-xl p-4 flex flex-col justify-between space-y-3 hover:border-cyan-500/50 transition">
+                    <div>
+                      <div className="text-cyan-400 font-bold text-sm mb-1">4. Train Sequencing</div>
+                      <p className="text-xs text-slate-400">Optimizes queue: T-101 → T-118 → T-204 to minimize total headway.</p>
+                      <div className="bg-slate-950 p-2.5 rounded my-2 text-xs font-mono">
+                        <div className="text-slate-400">Queue wait: <span className="text-emerald-400 font-bold">-18%</span></div>
+                        <div className="text-slate-400">Throughput: <span className="text-cyan-400">+22%</span></div>
+                      </div>
+                    </div>
+                    <button
+                      onClick={() => setAiSequencingApplied(!aiSequencingApplied)}
+                      className={`w-full py-1.5 rounded-lg font-bold text-xs transition ${
+                        aiSequencingApplied ? "bg-emerald-600 text-white" : "bg-cyan-500 text-slate-950 hover:bg-cyan-400"
+                      }`}
+                    >
+                      {aiSequencingApplied ? "✓ Sequence Enforced" : "Apply Sequencing"}
+                    </button>
+                  </div>
+                </div>
+
+                {/* AI Assistant Question Box */}
+                <div className="bg-slate-900 border border-slate-800 rounded-xl p-5 space-y-4">
+                  <div className="flex items-center space-x-2">
+                    <span className="text-lg">🤖</span>
+                    <h3 className="font-bold text-base text-white">RailNetra AI Assistant (Interactive Reasoning)</h3>
+                  </div>
+
+                  <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
+                    {[
+                      { q: "Why is Train 12301 delayed?", a: "Train 12301 was held at Signal SIG-104 for 4 minutes to allow higher-priority Vande Bharat (22436) to clear the Kanpur crossover junction safely without reducing network headway." },
+                      { q: "Which section has the highest congestion?", a: "Section SEC-NR-103 (Prayagraj-Varanasi) is operating at 92% capacity with a simulated track temperature of 46°C. Rerouting freight traffic is recommended." },
+                      { q: "How can I increase section throughput?", a: "Enforce dynamic AI headway spacing to compress the inter-train buffer from 4.0 km to 2.8 km using real-time Edge speed advisory signaling." }
+                    ].map((item, idx) => (
+                      <div key={idx} className="bg-slate-950 p-3.5 rounded-xl border border-slate-800 space-y-1.5 text-xs">
+                        <div className="font-bold text-cyan-300">"{item.q}"</div>
+                        <div className="text-slate-400 leading-relaxed">{item.a}</div>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              </div>
+            )}
+
+            {/* VIEW 6: ALERT & INCIDENT CENTER */}
+            {activeTab === "alerts" && (
+              <div className="space-y-4">
+                <div className="flex justify-between items-center">
+                  <h2 className="text-lg font-bold text-white">Operational Alert & Incident Center</h2>
+                  <span className="text-xs text-slate-400">Total Incidents: {alerts.length}</span>
+                </div>
+
+                <div className="space-y-3">
+                  {alerts.map(alt => (
+                    <div key={alt.id} className="bg-slate-900 border border-slate-800 rounded-xl p-4 space-y-3">
+                      <div className="flex flex-wrap justify-between items-start gap-2 border-b border-slate-800 pb-2">
+                        <div className="flex items-center space-x-2">
+                          <span className={`w-3 h-3 rounded-full ${alt.severity === "Critical" ? "bg-rose-500 animate-pulse" : "bg-amber-500"}`}></span>
+                          <span className="font-bold text-white text-sm">{alt.type}</span>
+                          <span className="text-xs font-mono bg-slate-950 px-2 py-0.5 rounded text-cyan-300 border border-slate-800">{alt.id}</span>
+                        </div>
+                        <div className="flex items-center space-x-2 text-xs">
+                          <span className="text-slate-400">{alt.location} • {alt.time}</span>
+                          <span className={`px-2 py-0.5 rounded font-mono font-bold ${alt.status === "Resolved" ? "bg-emerald-500/20 text-emerald-400" : "bg-rose-500/20 text-rose-400"}`}>
+                            {alt.status}
+                          </span>
+                        </div>
+                      </div>
+
+                      <div className="text-xs space-y-2 text-slate-300">
+                        <p><span className="text-slate-500 font-semibold">Incident Description:</span> {alt.description}</p>
+                        <div className="bg-slate-950 p-2.5 rounded border border-slate-800">
+                          <span className="text-cyan-400 font-semibold">AI Recommendation:</span> {alt.recommendation}
+                        </div>
+                      </div>
+
+                      {/* Comments Trail */}
+                      <div className="text-xs space-y-1.5 bg-slate-950/60 p-2.5 rounded border border-slate-800/80">
+                        <div className="font-bold text-slate-400 text-[10px] uppercase">Operator & AI Activity Log:</div>
+                        {alt.comments.map((c, i) => (
+                          <div key={i} className="text-slate-300 text-[11px]">
+                            <span className="text-cyan-400 font-mono">[{c.author} @ {c.time}]:</span> {c.text}
+                          </div>
+                        ))}
+                      </div>
+
+                      {/* Operator Action Bar */}
+                      <div className="flex flex-wrap gap-2 pt-2 border-t border-slate-800">
+                        <button
+                          onClick={() => {
+                            setAlerts(prev => prev.map(a => a.id === alt.id ? { ...a, status: a.status === "Resolved" ? "Unresolved" : "Resolved" } : a));
+                          }}
+                          className={`px-3 py-1.5 rounded text-xs font-bold transition ${
+                            alt.status === "Resolved" ? "bg-slate-800 text-slate-300" : "bg-emerald-600 hover:bg-emerald-500 text-white"
+                          }`}
+                        >
+                          {alt.status === "Resolved" ? "Re-Open Alert" : "✓ Resolve Incident"}
+                        </button>
+                        <button 
+                          onClick={() => {
+                            const txt = prompt("Add Operator Log / Comment:");
+                            if (txt) {
+                              setAlerts(prev => prev.map(a => a.id === alt.id ? {
+                                ...a,
+                                comments: [...a.comments, { author: "Control Operator (You)", time: "14:40", text: txt }]
+                              } : a));
+                            }
+                          }}
+                          className="px-3 py-1.5 bg-slate-800 hover:bg-slate-700 text-slate-200 rounded text-xs"
+                        >
+                          💬 Add Operator Note
+                        </button>
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              </div>
+            )}
+
+            {/* VIEW 7: ANALYTICS & WEEKLY PERFORMANCE */}
+            {activeTab === "analytics" && (
+              <div className="space-y-6">
+                <div className="flex justify-between items-center">
+                  <h2 className="text-lg font-bold text-white">System Analytics & Weekly Delay Diagnostics</h2>
+                  <button 
+                    onClick={() => alert("Weekly PDF/CSV Performance Report generated successfully!")}
+                    className="bg-slate-800 hover:bg-slate-700 text-cyan-300 border border-slate-700 px-3 py-1.5 rounded-lg text-xs font-mono"
+                  >
+                    📥 Export Report (PDF/CSV)
+                  </button>
+                </div>
+
+                {/* Weekly Bar Graph Simulation */}
+                <div className="bg-slate-900 border border-slate-800 rounded-xl p-5 space-y-4">
+                  <h3 className="text-sm font-bold text-white">Weekly Delay Count by Day (Simulated Aggregate)</h3>
+                  
+                  <div className="grid grid-cols-7 gap-2 items-end h-48 pt-6">
+                    {[
+                      { day: "Mon", count: 12, height: "45%" },
+                      { day: "Tue", count: 18, height: "68%" },
+                      { day: "Wed", count: 9, height: "34%" },
+                      { day: "Thu", count: 21, height: "82%", worst: true },
+                      { day: "Fri", count: 15, height: "56%" },
+                      { day: "Sat", count: 11, height: "42%" },
+                      { day: "Sun", count: 8, height: "30%" }
+                    ].map(d => (
+                      <div key={d.day} className="flex flex-col items-center h-full justify-end group">
+                        <span className="text-[10px] font-mono text-slate-400 group-hover:text-white mb-1">{d.count}</span>
+                        <div 
+                          className={`w-full rounded-t-lg transition-all duration-500 ${d.worst ? "bg-rose-500/80" : "bg-cyan-500/70 group-hover:bg-cyan-400"}`} 
+                          style={{ height: d.height }}
+                        ></div>
+                        <span className={`text-xs mt-2 font-medium ${d.worst ? "text-rose-400 font-bold" : "text-slate-400"}`}>{d.day}</span>
+                      </div>
+                    ))}
+                  </div>
+
+                  <div className="grid grid-cols-1 md:grid-cols-3 gap-3 pt-3 border-t border-slate-800 text-xs">
+                    <div className="bg-slate-950 p-2.5 rounded border border-slate-800">
+                      <div className="text-slate-500">Most Delayed Sector</div>
+                      <div className="font-bold text-white">New Delhi ↔ Kanpur Central</div>
+                    </div>
+                    <div className="bg-slate-950 p-2.5 rounded border border-slate-800">
+                      <div className="text-slate-500">Primary Root Cause</div>
+                      <div className="font-bold text-amber-400">Peak Junction Congestion (58%)</div>
+                    </div>
+                    <div className="bg-slate-950 p-2.5 rounded border border-slate-800">
+                      <div className="text-slate-500">AI Recovery Efficacy</div>
+                      <div className="font-bold text-emerald-400">+38% Delay Mitigated</div>
+                    </div>
+                  </div>
+                </div>
+              </div>
+            )}
+
+            {/* VIEW 8: SIMULATION LAB */}
+            {activeTab === "simulation" && (
+              <div className="bg-slate-900 border border-slate-800 rounded-xl p-6 space-y-6">
+                <div>
+                  <h2 className="text-lg font-bold text-white flex items-center gap-2">
+                    <span>▶</span> Interactive Railway Traffic Simulation Lab
+                  </h2>
+                  <p className="text-xs text-slate-400">Configure parameters to benchmark Edge response under stress conditions.</p>
+                </div>
+
+                <div className="grid grid-cols-1 md:grid-cols-3 gap-4 text-xs">
+                  <div className="space-y-1.5">
+                    <label className="text-slate-400">Traffic Density</label>
+                    <select className="w-full bg-slate-950 border border-slate-700 p-2 rounded text-slate-200">
+                      <option>Medium (50 trains / hour)</option>
+                      <option>High (100 trains / hour)</option>
+                      <option>Extreme Stress Test (200 trains)</option>
+                    </select>
+                  </div>
+                  <div className="space-y-1.5">
+                    <label className="text-slate-400">Processing Architecture</label>
+                    <select className="w-full bg-slate-950 border border-slate-700 p-2 rounded text-slate-200">
+                      <option>Distributed Edge AI (38ms latency)</option>
+                      <option>Centralized Cloud (180ms latency)</option>
+                      <option>Hybrid Fallback</option>
+                    </select>
+                  </div>
+                  <div className="space-y-1.5">
+                    <label className="text-slate-400">Weather Condition</label>
+                    <select className="w-full bg-slate-950 border border-slate-700 p-2 rounded text-slate-200">
+                      <option>Clear Weather</option>
+                      <option>Heavy Rain (Corridor speed restricted)</option>
+                      <option>Dense Winter Fog (Visibility &lt;100m)</option>
+                    </select>
+                  </div>
+                </div>
+
+                <div className="flex space-x-3">
+                  <button onClick={runFullDemo} className="bg-cyan-500 hover:bg-cyan-400 text-slate-950 font-bold px-4 py-2 rounded-lg text-xs transition">
+                    Run Automated Benchmark
+                  </button>
+                  <button onClick={triggerEdgeFailover} className="bg-rose-950 hover:bg-rose-900 text-rose-300 border border-rose-700/60 font-bold px-4 py-2 rounded-lg text-xs transition">
+                    Simulate Edge Failure (EDGE-NR-07)
+                  </button>
+                </div>
+              </div>
+            )}
+
+            {/* VIEW 9: EDGE VS CLOUD ARCHITECTURE */}
+            {activeTab === "system" && (
+              <div className="space-y-6">
+                <div>
+                  <h2 className="text-lg font-bold text-white">Distributed Edge Architecture & Failover Resilience</h2>
+                  <p className="text-xs text-slate-400">Comparison of traditional central cloud vs local railway edge inference.</p>
+                </div>
+
+                {/* Cloud vs Edge comparison cards */}
+                <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
+                  <div className="bg-slate-900/60 border border-slate-800 rounded-xl p-5 space-y-3">
+                    <div className="flex justify-between items-center text-slate-400">
+                      <h3 className="font-bold text-base text-slate-200">Traditional Central Cloud</h3>
+                      <span className="font-mono text-rose-400">High Latency (~180ms)</span>
+                    </div>
+                    <p className="text-xs text-slate-400 leading-relaxed">
+                      Sensors send all data over public WAN to a distant data center. High bandwidth cost, single point of failure, and unsafe for microsecond interlocking.
+                    </p>
+                    <div className="bg-slate-950 p-3 rounded font-mono text-xs text-slate-400 space-y-1">
+                      <div>Sensors → Internet → Central Cloud → Decision</div>
+                    </div>
+                  </div>
+
+                  <div className="bg-slate-900 border border-cyan-500/50 rounded-xl p-5 space-y-3 shadow-lg shadow-cyan-950/40">
+                    <div className="flex justify-between items-center text-cyan-400">
+                      <h3 className="font-bold text-base text-white">RailNetra Distributed Edge AI</h3>
+                      <span className="font-mono text-emerald-400">Ultra-Low Latency (38ms)</span>
+                    </div>
+                    <p className="text-xs text-slate-300 leading-relaxed">
+                      Local edge compute nodes stationed at junction signal boxes process ML models autonomously. Fail-safe, zero internet dependency, instant failover redistribution.
+                    </p>
+                    <div className="bg-slate-950 p-3 rounded font-mono text-xs text-cyan-300 space-y-1 border border-cyan-500/30">
+                      <div>Sensors → Nearby Edge Node → AI Model → Immediate Interlock</div>
+                    </div>
+                  </div>
+                </div>
+
+                {/* Edge Nodes Grid */}
+                <div className="bg-slate-900 border border-slate-800 rounded-xl p-5 space-y-4">
+                  <div className="flex justify-between items-center">
+                    <h3 className="text-sm font-bold text-white">Active Physical Edge Nodes ({edgeNodes.length})</h3>
+                    <button 
+                      onClick={triggerEdgeFailover}
+                      className="text-xs bg-rose-500/20 hover:bg-rose-500/30 text-rose-300 border border-rose-500/40 px-3 py-1 rounded transition font-mono"
+                    >
+                      Simulate Node Failure
+                    </button>
+                  </div>
+
+                  <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-5 gap-3">
+                    {edgeNodes.map(node => (
+                      <div key={node.id} className={`p-3 rounded-lg border text-xs ${node.status === "Online" ? "bg-slate-950 border-slate-800" : "bg-rose-950/30 border-rose-500/60 text-rose-300"}`}>
+                        <div className="flex justify-between items-center font-bold">
+                          <span className="text-white font-mono">{node.id}</span>
+                          <span className={`text-[10px] px-1.5 py-0.2 rounded font-mono ${node.status === "Online" ? "bg-emerald-500/20 text-emerald-400" : "bg-rose-500 text-white"}`}>
+                            {node.status}
+                          </span>
+                        </div>
+                        <div className="text-[11px] text-slate-400 mt-1">{node.location}</div>
+                        <div className="mt-2 space-y-1 font-mono text-[11px]">
+                          <div className="flex justify-between">
+                            <span className="text-slate-500">CPU Load:</span>
+                            <span className={node.cpu > 70 ? "text-amber-400 font-bold" : "text-slate-300"}>{node.cpu}%</span>
+                          </div>
+                          <div className="flex justify-between">
+                            <span className="text-slate-500">Latency:</span>
+                            <span className="text-cyan-400">{node.latency} ms</span>
+                          </div>
+                          <div className="flex justify-between">
+                            <span className="text-slate-500">Active Trains:</span>
+                            <span className="text-slate-300">{node.trains}</span>
+                          </div>
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              </div>
+            )}
+
+          </main>
+
+          {/* FOOTER */}
+          <footer className="bg-slate-950 border-t border-slate-800 px-6 py-4 text-xs text-slate-500 flex flex-wrap justify-between items-center gap-4">
+            <div>
+              <span className="font-bold text-slate-300">RailNetra Control Center</span> – Distributed Edge-Computing Framework for Low-Latency Traffic Optimization
+            </div>
+            <div className="flex items-center space-x-4">
+              <span className="text-cyan-400 font-semibold">“Think Faster. Decide Smarter. Move More Trains.”</span>
+              <span className="text-slate-600">|</span>
+              <span>Autonomous Prototype v2.6 (Production Ready)</span>
+            </div>
+          </footer>
+
+        </div>
+      );
+    }
+
+    // --- CANVAS MAP COMPONENT ---
+    function LiveIndiaMap({ trains, stations, sections, edgeNodes, layers, onSelectTrain, onSelectStation, selectedTrain }) {
+      const canvasRef = useRef(null);
+
+      useEffect(() => {
+        const canvas = canvasRef.current;
+        if (!canvas) return;
+        const ctx = canvas.getContext('2d');
+        let animationFrameId;
+
+        const render = () => {
+          ctx.clearRect(0, 0, canvas.width, canvas.height);
+
+          // 1. Draw Background Map Outline (India Schematic)
+          ctx.strokeStyle = '#1e293b';
+          ctx.lineWidth = 2;
+          ctx.fillStyle = '#090d16';
+          ctx.fillRect(0, 0, canvas.width, canvas.height);
+
+          // Grid lines
+          ctx.strokeStyle = '#0f172a';
+          ctx.lineWidth = 1;
+          for (let x = 0; x < canvas.width; x += 40) {
+            ctx.beginPath();
+            ctx.moveTo(x, 0);
+            ctx.lineTo(x, canvas.height);
+            ctx.stroke();
+          }
+          for (let y = 0; y < canvas.height; y += 40) {
+            ctx.beginPath();
+            ctx.moveTo(0, y);
+            ctx.lineTo(canvas.width, y);
+            ctx.stroke();
+          }
+
+          // 2. Draw Railway Track Sections
+          if (layers.tracks) {
+            sections.forEach(sec => {
+              const st1 = stations.find(s => s.id === sec.from);
+              const st2 = stations.find(s => s.id === sec.to);
+              if (!st1 || !st2) return;
+
+              ctx.beginPath();
+              ctx.moveTo(st1.x, st1.y);
+              ctx.lineTo(st2.x, st2.y);
+
+              if (layers.heatmap && sec.heatStatus === "Critical") {
+                ctx.strokeStyle = '#ef4444';
+                ctx.lineWidth = 5;
+              } else if (layers.heatmap && sec.heatStatus === "Warm") {
+                ctx.strokeStyle = '#f59e0b';
+                ctx.lineWidth = 4;
+              } else {
+                ctx.strokeStyle = '#334155';
+                ctx.lineWidth = 3;
+              }
+              ctx.stroke();
+
+              // Railway track dash pattern
+              ctx.beginPath();
+              ctx.moveTo(st1.x, st1.y);
+              ctx.lineTo(st2.x, st2.y);
+              ctx.strokeStyle = '#475569';
+              ctx.lineWidth = 1;
+              ctx.setLineDash([4, 4]);
+              ctx.stroke();
+              ctx.setLineDash([]);
+            });
+          }
+
+          // 3. Draw Edge Nodes (Hexagons/Diamonds)
+          if (layers.edgeNodes) {
+            edgeNodes.forEach((node, i) => {
+              const x = 320 + (i * 90);
+              const y = 200 + (i * 80);
+              ctx.fillStyle = node.status === 'Online' ? '#06b6d4' : '#ef4444';
+              ctx.beginPath();
+              ctx.arc(x, y, 6, 0, Math.PI * 2);
+              ctx.fill();
+              ctx.strokeStyle = '#ffffff';
+              ctx.lineWidth = 1;
+              ctx.stroke();
+
+              ctx.fillStyle = '#94a3b8';
+              ctx.font = '9px JetBrains Mono';
+              ctx.fillText(node.id, x + 8, y + 3);
+            });
+          }
+
+          // 4. Draw Stations
+          if (layers.stations) {
+            stations.forEach(st => {
+              ctx.fillStyle = '#0284c7';
+              ctx.beginPath();
+              ctx.arc(st.x, st.y, 7, 0, Math.PI * 2);
+              ctx.fill();
+              ctx.strokeStyle = '#ffffff';
+              ctx.lineWidth = 2;
+              ctx.stroke();
+
+              ctx.fillStyle = '#f8fafc';
+              ctx.font = 'bold 11px Plus Jakarta Sans';
+              ctx.fillText(st.name, st.x + 10, st.y + 4);
+            });
+          }
+
+          // 5. Draw Animated Trains
+          if (layers.trains) {
+            trains.forEach(t => {
+              const st1 = stations.find(s => s.id === t.currentFrom);
+              const st2 = stations.find(s => s.id === t.currentTo);
+              if (!st1 || !st2) return;
+
+              const curX = st1.x + (st2.x - st1.x) * t.progress;
+              const curY = st1.y + (st2.y - st1.y) * t.progress;
+
+              const isSelected = selectedTrain && selectedTrain.id === t.id;
+
+              // Train halo glow if selected
+              if (isSelected) {
+                ctx.fillStyle = 'rgba(6, 182, 212, 0.4)';
+                ctx.beginPath();
+                ctx.arc(curX, curY, 14, 0, Math.PI * 2);
+                ctx.fill();
+              }
+
+              // Train marker
+              ctx.fillStyle = t.type === 'Priority' ? '#f59e0b' : t.type === 'Freight' ? '#8b5cf6' : '#22c55e';
+              ctx.beginPath();
+              ctx.arc(curX, curY, isSelected ? 8 : 6, 0, Math.PI * 2);
+              ctx.fill();
+              ctx.strokeStyle = '#ffffff';
+              ctx.lineWidth = 2;
+              ctx.stroke();
+
+              // Train Label
+              ctx.fillStyle = '#ffffff';
+              ctx.font = 'bold 10px JetBrains Mono';
+              ctx.fillText(t.name.split(' ')[0], curX + 9, curY - 2);
+            });
+          }
+
+          animationFrameId = requestAnimationFrame(render);
+        };
+
+        render();
+        return () => cancelAnimationFrame(animationFrameId);
+      }, [trains, stations, sections, edgeNodes, layers, selectedTrain]);
+
+      return (
+        <canvas
+          ref={canvasRef}
+          width={900}
+          height={750}
+          className="w-full h-full cursor-crosshair"
+          onClick={(e) => {
+            const rect = e.target.getBoundingClientRect();
+            const clickX = ((e.clientX - rect.left) / rect.width) * 900;
+            const clickY = ((e.clientY - rect.top) / rect.height) * 750;
+
+            // Check if clicked station
+            const clickedSt = stations.find(s => Math.hypot(s.x - clickX, s.y - clickY) < 20);
+            if (clickedSt) {
+              onSelectStation(clickedSt);
+              return;
+            }
+
+            // Check if clicked train
+            const clickedTr = trains.find(t => {
+              const st1 = stations.find(s => s.id === t.currentFrom);
+              const st2 = stations.find(s => s.id === t.currentTo);
+              if (!st1 || !st2) return false;
+              const curX = st1.x + (st2.x - st1.x) * t.progress;
+              const curY = st1.y + (st2.y - st1.y) * t.progress;
+              return Math.hypot(curX - clickX, curY - clickY) < 20;
+            });
+            if (clickedTr) {
+              onSelectTrain(clickedTr);
+            }
+          }}
+        />
+      );
+    }
+
+    // Render React Root
+    ReactDOM.createRoot(document.getElementById('root')).render(<RailNetraApp />);
+  </script>
+</body>
+</html>
